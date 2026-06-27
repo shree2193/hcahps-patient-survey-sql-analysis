@@ -1,0 +1,179 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2868
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 -- Query 1: Top 10 states by average star rating\
+SELECT\
+    state,\
+    ROUND(AVG(CASE WHEN star_rating NOT IN ('Not Applicable', 'Not Available')\
+              THEN star_rating::NUMERIC END), 2) AS avg_star_rating,\
+    COUNT(DISTINCT facility_id) AS total_hospitals\
+FROM  hcahps_survey\
+GROUP BY state\
+ORDER BY avg_star_rating DESC\
+LIMIT 10;\
+\
+-- Query 2: Hospitals with the most completed surveys\
+SELECT\
+    facility_name,\
+    state,\
+    city,\
+    SUM(CASE WHEN completed_surveys NOT IN ('Not Applicable', 'Not Available')\
+        THEN completed_surveys::INTEGER END) AS total_surveys\
+FROM  hcahps_survey\
+GROUP BY facility_name, state, city\
+ORDER BY total_surveys DESC\
+LIMIT 10;\
+\
+-- Query 3: Average nurse communication score by state\
+SELECT\
+    state,\
+    ROUND(AVG(CASE WHEN answer_percent NOT IN ('Not Applicable', 'Not Available')\
+              THEN answer_percent::NUMERIC END), 2) AS avg_nurse_score\
+FROM  hcahps_survey\
+WHERE measure_id = 'H_COMP_1_A_P'\
+GROUP BY state\
+ORDER BY avg_nurse_score DESC;\
+\
+-- Query 4: Bottom 10 hospitals by star rating\
+SELECT\
+    facility_name,\
+    state,\
+    city,\
+    ROUND(AVG(CASE WHEN star_rating NOT IN ('Not Applicable', 'Not Available')\
+              THEN star_rating::NUMERIC END), 2) AS avg_star_rating\
+FROM  hcahps_survey\
+GROUP BY facility_name, state, city\
+HAVING AVG(CASE WHEN star_rating NOT IN ('Not Applicable', 'Not Available')\
+           THEN star_rating::NUMERIC END) IS NOT NULL\
+ORDER BY avg_star_rating ASC\
+LIMIT 10;\
+\
+-- Query 5: Survey response rate by state\
+SELECT\
+    state,\
+    ROUND(AVG(CASE WHEN response_rate_percent NOT IN ('Not Applicable', 'Not Available')\
+              THEN response_rate_percent::NUMERIC END), 2) AS avg_response_rate,\
+    COUNT(DISTINCT facility_id) AS total_hospitals\
+FROM  hcahps_survey\
+GROUP BY state\
+ORDER BY avg_response_rate DESC;\
+\
+-- Query 6: Top 10 hospitals for doctor communication using RANK\
+SELECT *\
+FROM (\
+    SELECT\
+        facility_name,\
+        state,\
+        city,\
+        ROUND(AVG(CASE WHEN answer_percent NOT IN ('Not Applicable', 'Not Available')\
+                  THEN answer_percent::NUMERIC END), 2) AS avg_doctor_score,\
+        RANK() OVER (\
+            ORDER BY AVG(CASE WHEN answer_percent NOT IN ('Not Applicable', 'Not Available')\
+                         THEN answer_percent::NUMERIC END) DESC\
+        ) AS rank\
+    FROM  hcahps_survey\
+    WHERE measure_id = 'H_COMP_2_A_P'\
+    GROUP BY facility_name, state, city\
+) ranked\
+WHERE rank <= 10;\
+\
+-- Query 7: Hospitals above average star rating (CTE)\
+WITH avg_rating AS (\
+    SELECT\
+        ROUND(AVG(CASE WHEN star_rating NOT IN ('Not Applicable', 'Not Available')\
+                  THEN star_rating::NUMERIC END), 2) AS national_avg\
+    FROM hcahps_survey\
+),\
+hospital_ratings AS (\
+    SELECT\
+        facility_name,\
+        state,\
+        city,\
+        ROUND(AVG(CASE WHEN star_rating NOT IN ('Not Applicable', 'Not Available')\
+                  THEN star_rating::NUMERIC END), 2) AS avg_rating\
+    FROM  hcahps_survey\
+    GROUP BY facility_name, state, city\
+)\
+SELECT\
+    h.facility_name,\
+    h.state,\
+    h.city,\
+    h.avg_rating,\
+    a.national_avg\
+FROM  hospital_ratings h\
+CROSS JOIN avg_rating a\
+WHERE h.avg_rating > a.national_avg\
+ORDER BY h.avg_rating DESC\
+LIMIT 20;\
+\
+-- Query 8: Nurse vs doctor communication score comparison by state\
+SELECT\
+    state,\
+    ROUND(AVG(CASE WHEN measure_id = 'H_COMP_1_A_P'\
+              AND answer_percent NOT IN ('Not Applicable', 'Not Available')\
+              THEN answer_percent::NUMERIC END), 2) AS nurse_score,\
+    ROUND(AVG(CASE WHEN measure_id = 'H_COMP_2_A_P'\
+              AND answer_percent NOT IN ('Not Applicable', 'Not Available')\
+              THEN answer_percent::NUMERIC END), 2) AS doctor_score\
+FROM  hcahps_survey\
+GROUP BY state\
+ORDER BY nurse_score DESC;\
+\
+-- Query 9: Create a reusable view for hospital performance\
+CREATE VIEW vw_hospital_performance AS\
+SELECT\
+    facility_id,\
+    facility_name,\
+    state,\
+    city,\
+    county,\
+    ROUND(AVG(CASE WHEN star_rating NOT IN ('Not Applicable', 'Not Available')\
+              THEN star_rating::NUMERIC END), 2) AS avg_star_rating,\
+    ROUND(AVG(CASE WHEN response_rate_percent NOT IN ('Not Applicable', 'Not Available')\
+              THEN response_rate_percent::NUMERIC END), 2) AS avg_response_rate,\
+    COUNT(DISTINCT measure_id) AS measures_tracked\
+FROM  hcahps_survey\
+GROUP BY facility_id, facility_name, state, city, county;\
+\
+-- Use the view:\
+SELECT *\
+FROM   vw_hospital_performance\
+WHERE  state = 'TX'\
+ORDER BY avg_star_rating DESC;\
+\
+-- Query 10: Stored function \'97 get top hospitals for any state\
+CREATE OR REPLACE FUNCTION get_top_hospitals(\
+    p_state TEXT,\
+    p_limit INT DEFAULT 10\
+)\
+RETURNS TABLE(\
+    facility_name TEXT,\
+    city TEXT,\
+    avg_star_rating NUMERIC,\
+    avg_response_rate NUMERIC\
+)\
+LANGUAGE SQL STABLE AS\
+$$\
+    SELECT\
+        facility_name::TEXT,\
+        city::TEXT,\
+        ROUND(AVG(CASE WHEN star_rating NOT IN ('Not Applicable', 'Not Available')\
+                  THEN star_rating::NUMERIC END), 2),\
+        ROUND(AVG(CASE WHEN response_rate_percent NOT IN ('Not Applicable', 'Not Available')\
+                  THEN response_rate_percent::NUMERIC END), 2)\
+    FROM  hcahps_survey\
+    WHERE state = p_state\
+    GROUP BY facility_name, city\
+    ORDER BY 3 DESC NULLS LAST\
+    LIMIT p_limit;\
+$$;\
+\
+-- Call it for Texas:\
+SELECT * FROM get_top_hospitals('TX');\
+\
+-- Call it for any state:\
+SELECT * FROM get_top_hospitals('CA', 5);}
