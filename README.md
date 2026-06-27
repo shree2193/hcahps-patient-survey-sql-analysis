@@ -6,7 +6,7 @@ Analyzed 325,000+ rows of real CMS patient survey data across
 queries and built an interactive Tableau dashboard.
 
 ## Live Dashboard
-[View Tableau Dashboard](YOUR TABLEAU PUBLIC LINK HERE)
+https://public.tableau.com/app/profile/shree.m1081/viz/HCAHPSPatientSurveyAnalysis_17825197200180/HCAHPSDashboard?publish=yes
 
 ## Tools
 PostgreSQL | pgAdmin | Tableau Public
